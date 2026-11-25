@@ -1,0 +1,15 @@
+{
+  "name": "bftd-bot",
+  "version": "1.0.0",
+  "description": "Moderation and administration bot for Blox Fruits Trading Discord (BFTD).",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/index.js",
+    "test": "node --disable-warning=ExperimentalWarning tests/run.js"
+  },
+  "engines": { "node": ">=22.13" },
+  "dependencies": {
+    "discord.js": "^14.22.1",
+    "dotenv": "^16.4.5"
+  }
+}
