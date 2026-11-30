@@ -101,6 +101,7 @@ const CHANNEL_CHECKS = {
   },
   minlength: (m, c, v) => c.trim().length < v,
   maxlength: (m, c, v) => c.length > v,
+  maxlines: (m, c, v) => c.replace(/\n+$/g, '').split('\n').length > v,
   contains: (m, c, v) => !base(c).includes(base(v)),
   notcontains: (m, c, v) => base(c).includes(base(v)),
   regex: (m, c, v) => (v ? !v.test(c.slice(0, 1000)) : false),
@@ -121,7 +122,7 @@ function channelViolation(message, content, cfg) {
     if (!entry) continue;
     for (const [mode, value] of Object.entries(entry.modes)) {
       const fn = CHANNEL_CHECKS[mode];
-      if (fn && fn(message, content, value)) return { mode, why: MODES[mode].why, action: entry.action || 'delete', scope: id };
+      if (fn && fn(message, content, value)) return { mode, why: MODES[mode].why, value, action: entry.action || 'delete', scope: id };
     }
   }
   return null;
@@ -158,7 +159,7 @@ function check(message, { edit = false } = {}) {
 
   // 1) channel rules (these apply to everyone not exempt by role/staff setting)
   const cv = channelViolation(message, content, cfg);
-  if (cv) hit = { kind: 'channel', rule: cv.mode, scope: cv.scope, reason: `channel rule: ${cv.mode}`, why: cv.why, action: cv.action, duration: 300000 };
+  if (cv) hit = { kind: 'channel', rule: cv.mode, scope: cv.scope, limit: cv.value, reason: `channel rule: ${cv.mode}`, why: cv.why, action: cv.action, duration: 300000 };
 
   // 2) content rules
   if (!hit) {

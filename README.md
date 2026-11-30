@@ -60,7 +60,7 @@ Edited messages are re-checked, so "post clean, edit in the bad text" doesn't wo
 
 ## Channel rules (e.g. emoji-only trading channel)
 `?channelrule set #trading emojionly` — anything that isn't purely emojis (text, attachments, stickers) is deleted instantly, with a short notice.
-Modes: emojionly, mediaonly, textonly, nolinks, linksonly, noinvites, nomentions, noemoji, nocaps, minlength N, maxlength N, contains TEXT, notcontains TEXT, regex PATTERN (e.g. `^(wtt|lf)\b`), blockregex, and `action delete|warn|mute`. Combine several on one channel; rules on a category cover all its channels (and threads/forum posts). `?channelrule list`, `remove #chan [mode]`, `modes`.
+Modes: emojionly, mediaonly, textonly, nolinks, linksonly, noinvites, nomentions, noemoji, nocaps, minlength N, maxlength N, maxlines N (max lines per message), contains TEXT, notcontains TEXT, regex PATTERN (e.g. `^(wtt|lf)\b`), blockregex, and `action delete|warn|mute`. Combine several on one channel; rules on a category cover all its channels (and threads/forum posts). `?channelrule list`, `remove #chan [mode]`, `modes`.
 
 ## Commands (59)
 **Moderation:** jail, unjail, jailed, jailsetup, ban (`-d 0-7`), tempban, unban, kick, softban, mute/timeout, unmute, warn, note, massban, purge (filters: @user, bots, links, attachments, contains), slowmode, lock/unlock (timed), nick, role

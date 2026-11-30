@@ -99,7 +99,7 @@ module.exports = {
 const RULE_CH = ['spam', 'duplicates', 'mentions', 'invites', 'links', 'words', 'caps', 'emoji', 'zalgo', 'newlines', 'repeat'].map((c) => ({ name: c, value: c }));
 const ruleOpt = (all = false) => o('string', 'rule', 'Automod rule', { required: true, choices: all ? [...RULE_CH, { name: 'all', value: 'all' }] : RULE_CH });
 const ACT_CH = ['delete', 'warn', 'mute', 'kick', 'ban'].map((c) => ({ name: c, value: c }));
-const MODE_CH = ['emojionly', 'mediaonly', 'textonly', 'nolinks', 'linksonly', 'noinvites', 'nomentions', 'noemoji', 'nocaps', 'minlength', 'maxlength', 'contains', 'notcontains', 'regex', 'blockregex', 'action'].map((c) => ({ name: c, value: c }));
+const MODE_CH = ['emojionly', 'mediaonly', 'textonly', 'nolinks', 'linksonly', 'noinvites', 'nomentions', 'noemoji', 'nocaps', 'minlength', 'maxlength', 'maxlines', 'contains', 'notcontains', 'regex', 'blockregex', 'action'].map((c) => ({ name: c, value: c }));
 const KIND_CH = [{ name: 'linkallow (allowed domain)', value: 'linkallow' }, { name: 'linkblock (blocked domain)', value: 'linkblock' }, { name: 'inviteallow (allowed invite code)', value: 'inviteallow' }];
 
 Object.assign(module.exports, {

@@ -156,6 +156,9 @@ const msg = (content, member, id = 'a1') => ({ content, guild, member, channel: 
   acfg.removeChannelRule('g1', CH);
   acfg.setChannelRule('g1', CH, 'minlength', '10'); assert.equal(flagged('short'), true); assert.equal(flagged('long enough message'), false);
   acfg.removeChannelRule('g1', CH);
+  await handler.handle(client, msg(`!channelrule set <#${CH}> maxlines 3`, admin));
+  assert.equal(flagged('a\nb\nc'), false, '3 lines ok'); assert.equal(flagged('a\nb\nc\nd'), true, '4 lines blocked'); assert.equal(flagged('one line\n\n'), false, 'trailing blank lines ignored');
+  acfg.removeChannelRule('g1', CH);
   acfg.setChannelRule('g1', CH, 'regex', '^(wtt|lf)\\b'); assert.equal(flagged('WTT dragon for leopard'), false); assert.equal(flagged('hello'), true);
   acfg.removeChannelRule('g1', CH);
 

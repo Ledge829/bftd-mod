@@ -7,7 +7,7 @@ const { ok, COLORS } = require('../../core/embeds');
 const { shift, extractId, truncate } = require('../../core/parse');
 const { UserError } = require('../../core/commandHandler');
 
-const ALIAS = { emoji: 'emojionly', emojis: 'emojionly', media: 'mediaonly', images: 'mediaonly', imageonly: 'mediaonly', text: 'textonly', links: 'linksonly', nolink: 'nolinks', noinvite: 'noinvites', nomention: 'nomentions', nocap: 'nocaps', min: 'minlength', max: 'maxlength', block: 'blockregex' };
+const ALIAS = { emoji: 'emojionly', emojis: 'emojionly', media: 'mediaonly', images: 'mediaonly', imageonly: 'mediaonly', text: 'textonly', links: 'linksonly', nolink: 'nolinks', noinvite: 'noinvites', nomention: 'nomentions', nocap: 'nocaps', min: 'minlength', max: 'maxlength', lines: 'maxlines', maxline: 'maxlines', linelimit: 'maxlines', block: 'blockregex' };
 const modeNames = Object.keys(MODES);
 const modeHelp = () => modeNames.map((m) => `• \`${m}\` — ${MODES[m].desc}`).join('\n');
 

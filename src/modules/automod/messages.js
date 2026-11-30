@@ -19,7 +19,8 @@ const PLACEHOLDERS = {
   trigger: 'technical detail (e.g. 8 emojis)',
   action: 'warn / mute / kick / ban / delete',
   outcome: 'sentence describing what happened to them (empty if only deleted, in channel notices)',
-  duration: 'mute length, if any'
+  duration: 'mute length, if any',
+  limit: 'the limit set on the channel rule (e.g. max lines)'
 };
 
 const TITLES = {
@@ -49,11 +50,12 @@ function buildVars({ kind, message, hit, label, action }) {
     channel: `<#${message.channelId}>`,
     message: flat(message.content, 300),
     rule: label,
-    why: hit.why,
+    why: (hit.why || '').replace('{limit}', hit.limit ?? ''),
     trigger: hit.reason,
     action,
     outcome: outcomeText(kind, action, hit.duration),
-    duration: action === 'mute' ? formatDuration(hit.duration) : ''
+    duration: action === 'mute' ? formatDuration(hit.duration) : '',
+    limit: hit.limit ?? ''
   };
 }
 
