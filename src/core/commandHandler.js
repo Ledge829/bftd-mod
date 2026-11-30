@@ -2,7 +2,7 @@
 
 const registry = require('./registry');
 const settings = require('./settings');
-const { hasLevel } = require('./permissions');
+const { canUse } = require('./permissions');
 const { makeContext } = require('./context');
 const logger = require('./logger');
 const { base, COLORS } = require('./embeds');
@@ -27,7 +27,7 @@ async function handle(client, message) {
   // Unauthorised members get silence: no spam, and no hint which commands exist.
   const member = message.member || (await message.guild.members.fetch(message.author.id).catch(() => null));
   message.member ??= member;
-  if (!hasLevel(member, command.level)) return true;
+  if (!canUse(member, command)) return true;
 
   const ctx = makeContext(client, message, prefix, command, args);
   try {

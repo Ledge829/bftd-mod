@@ -26,6 +26,23 @@ Every prefix command also exists as a slash command (same code underneath). They
 ## Jail
 `?jailsetup` (admin, once) creates the **Jailed** role and a **#jail** channel and hides every other channel from the role (new channels are hidden automatically). Then `?jail <user> [duration] [reason]` saves and strips the member's roles, and `?unjail` restores them. Timed jails auto-release, and leaving and rejoining does not escape it. `?jailed` lists everyone jailed. Keep the bot's role above **Jailed**.
 
+## Staff ranks (custom permissions per staff role)
+Instead of one broad "mod" level, make ranks and choose exactly what each can do:
+```
+?ranks create trialmod
+?ranks addrole trialmod @Trial Mod        (your real Discord staff role)
+?ranks preset trialmod trial              (warns, mutes, cases)
+?ranks grant trialmod purge slowmode      (add single commands or groups)
+?ranks create headmod
+?ranks addrole headmod @Head Mod
+?ranks preset headmod head
+?ranks revoke headmod jail
+?ranks perms                              (all groups and what's in them)
+?ranks mode ranks                         (ONLY ranks decide; see below)
+```
+Groups: warns, mutes, kicks, bans, jail, cases, delcases, channels, members, embeds, automod, config (or any single command name, or `all`). Presets: trial, mod, senior, head. A member with several staff roles gets the union.
+Modes: **legacy** (default) = ranks work on top of the old modrole/adminrole and anyone with Ban/Kick/Manage Messages/Timeout counting as a mod. **ranks** = only ranks decide who can use staff commands (Discord Administrators, the server owner and `OWNER_IDS` always can) — use this once all your staff roles are attached to ranks. Only the owner/Administrators can edit ranks. Discord's role hierarchy still applies on top (a Trial Mod can never act on someone above them).
+
 ## Automod
 Off until you enable it. `?automod preset basic` (spam, duplicates, mass mentions, invites, zalgo, newlines, repeats) or `strict` (everything), then tune: `?automod status`, `?automod enable|disable <rule>`, `?automod action <rule> <delete|warn|mute|kick|ban> [duration]`, `?automod set <rule> <setting> <value>`.
 Rules: spam, duplicates, mentions, invites, links, words, caps, emoji, zalgo, newlines, repeat. The message is always deleted first; the action is the extra punishment (a case is logged, DM sent).
@@ -35,16 +52,20 @@ Rules: spam, duplicates, mentions, invites, links, words, caps, emoji, zalgo, ne
 - `?warnthreshold set 3 mute 1h` — punish automatically when someone reaches N warnings (works for manual and automod warns).
 - Log to a channel with `?logs set automod #automod-log` (falls back to the mod log).
 **DMs and notices:** every automod trigger DMs the user (what rule, what they said, which channel, the action and case #) — even delete-only rules, and even if the DM-on-action setting is off. A short notice also appears in the channel (`@user, … Your message was removed / You have been warned`) and deletes itself after 5 seconds. Manual punishments (commands, slash commands, jail, warn thresholds) DM the user too, controlled by `?settings dm on|off` (default on). Punishments done by hand in Discord's UI are captured as cases and DMed best-effort — a banned or kicked user can no longer be messaged by then, because they no longer share a server with the bot.
+**Customise what people see** with `?automsg`: `?automsg set notice <default|channelrules|rule|#channel> <text>`, `?automsg set dm …`, `off`, `reset`, `preview`, `time <seconds>`. Placeholders: `{user} {username} {server} {channel} {message} {rule} {why} {trigger} {action} {outcome} {duration}`; `\n` = new line. Most specific wins (a #channel beats channelrules; a rule name beats default). Example for your trading channel:
+`?automsg set notice #trading {user} this channel is emojis only — no text, please.`
+`?automsg set dm #trading Hey {username}, #trading only allows emojis, so I removed your message. {outcome}`
+The default DM is short and friendly (what was removed, why in plain English, what happened to you, your message quoted), not an incident report.
 Edited messages are re-checked, so "post clean, edit in the bad text" doesn't work. Checks run in-memory in well under a millisecond per message.
 
 ## Channel rules (e.g. emoji-only trading channel)
 `?channelrule set #trading emojionly` — anything that isn't purely emojis (text, attachments, stickers) is deleted instantly, with a short notice.
 Modes: emojionly, mediaonly, textonly, nolinks, linksonly, noinvites, nomentions, noemoji, nocaps, minlength N, maxlength N, contains TEXT, notcontains TEXT, regex PATTERN (e.g. `^(wtt|lf)\b`), blockregex, and `action delete|warn|mute`. Combine several on one channel; rules on a category cover all its channels (and threads/forum posts). `?channelrule list`, `remove #chan [mode]`, `modes`.
 
-## Commands (57)
+## Commands (59)
 **Moderation:** jail, unjail, jailed, jailsetup, ban (`-d 0-7`), tempban, unban, kick, softban, mute/timeout, unmute, warn, note, massban, purge (filters: @user, bots, links, attachments, contains), slowmode, lock/unlock (timed), nick, role
 **Cases:** cases/modlogs, warnings, notes, modstats, case, reason, delcase, clearwarnings, modlog
-**Automod/admin:** automod, automodexempt, badwords, automodlist, warnthreshold, channelrule, prefix, modrole, adminrole, logs, settings
+**Automod/admin:** ranks, automsg, automod, automodexempt, badwords, automodlist, warnthreshold, channelrule, prefix, modrole, adminrole, logs, settings
 **Embeds/webhooks:** embed (interactive builder), embedjson (Discohook JSON), webhook (custom name/avatar), say, embedsave/embedpost/embedlist/embeddelete, editembed
 **Utility:** afk, help, ping, userinfo, avatar, serverinfo, roleinfo, botinfo
 

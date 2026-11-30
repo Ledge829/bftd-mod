@@ -186,5 +186,37 @@ module.exports = [
         PRIMARY KEY (guild_id, count)
       );
     `
+  },
+  {
+    id: 4,
+    name: 'staff ranks + automod messages',
+    sql: `
+      ALTER TABLE guild_settings ADD COLUMN perm_mode TEXT NOT NULL DEFAULT 'legacy';
+      CREATE TABLE staff_ranks (
+        guild_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (guild_id, name)
+      );
+      CREATE TABLE rank_roles (
+        guild_id TEXT NOT NULL,
+        rank TEXT NOT NULL,
+        role_id TEXT NOT NULL,
+        PRIMARY KEY (guild_id, role_id)
+      );
+      CREATE TABLE rank_perms (
+        guild_id TEXT NOT NULL,
+        rank TEXT NOT NULL,
+        perm TEXT NOT NULL,
+        PRIMARY KEY (guild_id, rank, perm)
+      );
+      CREATE TABLE automod_messages (
+        guild_id TEXT NOT NULL,
+        scope TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        template TEXT NOT NULL,
+        PRIMARY KEY (guild_id, scope, kind)
+      );
+    `
   }
 ];

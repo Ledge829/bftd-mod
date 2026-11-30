@@ -2,7 +2,7 @@
 
 const crypto = require('crypto');
 const registry = require('../core/registry');
-const { hasLevel } = require('../core/permissions');
+const { canUse } = require('../core/permissions');
 const { makeContext } = require('../core/context');
 const settings = require('../core/settings');
 const logger = require('../core/logger');
@@ -63,7 +63,7 @@ async function handle(client, interaction) {
   if (!command || !spec) return;
 
   const member = interaction.member?.roles?.cache ? interaction.member : await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
-  if (!hasLevel(member, command.level)) return interaction.reply({ content: "❌ You don't have permission to use this command.", ephemeral: true }).catch(() => {});
+  if (!canUse(member, command)) return interaction.reply({ content: "❌ You don't have permission to use this command.", ephemeral: true }).catch(() => {});
 
   const ephemeral = Boolean(spec.ephemeral);
   await interaction.deferReply({ ephemeral }).catch(() => {});

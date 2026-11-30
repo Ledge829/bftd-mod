@@ -3,11 +3,13 @@
 const config = require('./config');
 const { RULES, MODES } = require('./definitions');
 const { forWords, forLinks, base } = require('./normalize');
-const { levelOf, LEVELS, botOutranks } = require('../../core/permissions');
+const { isStaff, botOutranks } = require('../../core/permissions');
 const logger = require('../../core/logger');
 const settings = require('../../core/settings');
 const { base: embedBase, COLORS } = require('../../core/embeds');
-const { truncate, formatDuration } = require('../../core/parse');
+const { truncate } = require('../../core/parse');
+const msgs = require('./messages');
+const { buildVars } = msgs;
 
 // ---- patterns -----------------------------------------------------------------
 const TLDS = 'com|net|org|gg|io|me|co|xyz|tv|ly|link|app|dev|info|biz|us|uk|ru|de|fr|gl|to|cc|ws|fun|site|online|store|shop|club|top|live|pro|ai|sh|vip|icu|cloud|page|tk|ml|ga|cf|gq|one|win|lol|wtf|click|zip|mov|day|gift|cash|ink|im|be|ch|nl|eu|ca|au|in|jp|br|es|it|pl|se|no|fi|dk|cz|tr|kr|cn|id|ph|vn|mx|ar|za|gay|rip|sex|xxx|porn|bet|casino|work|art|gold|money|games|game';
@@ -119,7 +121,7 @@ function channelViolation(message, content, cfg) {
     if (!entry) continue;
     for (const [mode, value] of Object.entries(entry.modes)) {
       const fn = CHANNEL_CHECKS[mode];
-      if (fn && fn(message, content, value)) return { mode, notice: MODES[mode].notice, action: entry.action || 'delete', scope: id };
+      if (fn && fn(message, content, value)) return { mode, why: MODES[mode].why, action: entry.action || 'delete', scope: id };
     }
   }
   return null;
@@ -129,7 +131,7 @@ function channelViolation(message, content, cfg) {
 function userExempt(member, cfg) {
   if (!member) return false;
   if (cfg.exemptRoles.size && member.roles.cache.some((r) => cfg.exemptRoles.has(r.id))) return true;
-  return cfg.staffExempt && levelOf(member) >= LEVELS.mod;
+  return cfg.staffExempt && isStaff(member);
 }
 function channelExempt(message, cfg) {
   if (!cfg.exemptChannels.size) return false;
@@ -156,7 +158,7 @@ function check(message, { edit = false } = {}) {
 
   // 1) channel rules (these apply to everyone not exempt by role/staff setting)
   const cv = channelViolation(message, content, cfg);
-  if (cv) hit = { kind: 'channel', rule: cv.mode, reason: `channel rule: ${cv.mode}`, notice: cv.notice, action: cv.action, duration: 300000 };
+  if (cv) hit = { kind: 'channel', rule: cv.mode, scope: cv.scope, reason: `channel rule: ${cv.mode}`, why: cv.why, action: cv.action, duration: 300000 };
 
   // 2) content rules
   if (!hit) {
@@ -165,7 +167,7 @@ function check(message, { edit = false } = {}) {
       if (!r.enabled || (!content && name !== 'mentions')) continue;
       const reason = CHECKS[name](message, content, r.p, cfg);
       if (reason) {
-        hit = { kind: 'automod', rule: name, reason, notice: RULES[name].notice, action: r.action, duration: r.duration };
+        hit = { kind: 'automod', rule: name, reason, why: RULES[name].why, action: r.action, duration: r.duration };
         break;
       }
     }
@@ -180,7 +182,7 @@ function check(message, { edit = false } = {}) {
     if (!hit && R.spam.enabled) {
       const since = now - R.spam.p.seconds * 1000;
       const n = tr.m.reduce((a, x) => a + (x.t >= since ? 1 : 0), 0);
-      if (n > R.spam.p.max) hit = { kind: 'automod', rule: 'spam', reason: `${n} messages in ${R.spam.p.seconds}s`, notice: RULES.spam.notice, action: R.spam.action, duration: R.spam.duration, sweep: since };
+      if (n > R.spam.p.max) hit = { kind: 'automod', rule: 'spam', reason: `${n} messages in ${R.spam.p.seconds}s`, why: RULES.spam.why, action: R.spam.action, duration: R.spam.duration, sweep: since };
     }
     if (!hit && R.duplicates.enabled && content.length >= 3) {
       const h = base(content).replace(/\s+/g, ' ').trim();
@@ -188,7 +190,7 @@ function check(message, { edit = false } = {}) {
       tr.d = tr.d.filter((x) => x.t >= since);
       tr.d.push({ h, t: now });
       const n = tr.d.reduce((a, x) => a + (x.h === h ? 1 : 0), 0);
-      if (n > R.duplicates.p.max) hit = { kind: 'automod', rule: 'duplicates', reason: `same message ${n} times`, notice: RULES.duplicates.notice, action: R.duplicates.action, duration: R.duplicates.duration };
+      if (n > R.duplicates.p.max) hit = { kind: 'automod', rule: 'duplicates', reason: `same message ${n} times`, why: RULES.duplicates.why, action: R.duplicates.action, duration: R.duplicates.duration };
     }
   }
   if (!hit) return false;
@@ -230,42 +232,53 @@ async function act(message, cfg, hit, tr) {
   }
   await del;
 
-  // channel notice (auto-deletes after 5s); says what happened to the user
-  const outcome = { delete: 'Your message was removed.', warn: 'You have been warned.', mute: `You have been muted for ${formatDuration(hit.duration)}.`, kick: 'You have been kicked.', ban: 'You have been banned.' }[hit.action];
+  const label = hit.kind === 'channel' ? `Channel rule: ${hit.rule}` : RULES[hit.rule].label;
+
+  // work out what will really happen to the user (a burst only ever punishes/DMs once per 10s)
+  const pk = `${guild.id}:${message.author.id}`;
+  const first = (punishAt.get(pk) || 0) <= now - 10000;
+  if (first) punishAt.set(pk, now);
+  let action = hit.action;
+  let member = null;
+  if (action !== 'delete') {
+    member = message.member || (await guild.members.fetch(message.author.id).catch(() => null));
+    if (!first || !member || !botOutranks(member)) action = 'delete';
+  }
+  const vars = (kind) => buildVars({ kind, message, hit, label, action });
+
+  // short notice in the channel, removed after the configured time (default 5s)
+  const noticeTpl = msgs.resolve(cfg, 'notice', hit);
   const nk = `${message.author.id}:${message.channelId}`;
-  if ((noticeAt.get(nk) || 0) < now - 3000) {
+  if (noticeTpl && (noticeAt.get(nk) || 0) < now - 3000) {
     noticeAt.set(nk, now);
-    message.channel.send({ content: `⚠️ ${message.author}, ${hit.notice} ${outcome}`, allowedMentions: { users: [message.author.id] } })
-      .then((m) => setTimeout(() => m.delete().catch(() => {}), 5000)).catch(() => {});
+    message.channel.send({ content: msgs.render(noticeTpl, vars('notice')).slice(0, 1800), allowedMentions: { users: [message.author.id] } })
+      .then((m) => setTimeout(() => m.delete().catch(() => {}), cfg.noticeSeconds * 1000)).catch(() => {});
   }
 
-  // log
-  const label = hit.kind === 'channel' ? `Channel rule: ${hit.rule}` : RULES[hit.rule].label;
+  // log for staff
   const e = embedBase(COLORS.warn).setAuthor({ name: `${message.author.tag}`, iconURL: message.author.displayAvatarURL() })
     .setTitle(`Automod • ${label}`)
-    .setDescription(`**User:** ${message.author} • **Channel:** ${message.channel}\n**Trigger:** ${hit.reason}\n**Action:** ${hit.action}\n\n${truncate(message.content || '*no text*', 900)}`)
+    .setDescription(`**User:** ${message.author} • **Channel:** ${message.channel}\n**Trigger:** ${hit.reason}\n**Action:** ${action}\n\n${truncate(message.content || '*no text*', 900)}`)
     .setFooter({ text: `User ID: ${message.author.id}` });
   if (!logger.log(guild.id, 'automod', e)) logger.log(guild.id, 'moderation', e);
 
-  // punishment (once per 10s per user so one burst = one case); every path DMs the user
-  const context = `**Rule:** ${label}\n**Trigger:** ${hit.reason}\n**Channel:** #${message.channel.name ?? 'unknown'}\n**Your message:** ${truncate((message.content || '*no text*').replace(/`/g, "'"), 300)}`;
-  const pk = `${guild.id}:${message.author.id}`;
-  if ((punishAt.get(pk) || 0) > now - 10000) return;
-  punishAt.set(pk, now);
-  if (hit.action === 'delete') {
-    const dmEmbed = embedBase(COLORS.warn).setTitle(`Your message was removed in ${guild.name}`).setDescription(context)
-      .setFooter({ text: 'Repeated violations may lead to a warning, mute or ban.' });
-    return void message.author.send({ embeds: [dmEmbed] }).catch(() => {});
+  if (!first) return;
+
+  // DM (sent before any kick/ban so it can still be delivered)
+  const dmTpl = msgs.resolve(cfg, 'dm', hit);
+  if (dmTpl) {
+    const dm = embedBase(COLORS.warn).setTitle(msgs.TITLES[action](guild.name)).setDescription(msgs.render(dmTpl, vars('dm')).slice(0, 4000));
+    await Promise.race([Promise.resolve(message.author.send?.({ embeds: [dm] })).catch(() => {}), new Promise((r) => setTimeout(r, 2500))]);
   }
-  const member = message.member || (await guild.members.fetch(message.author.id).catch(() => null));
-  if (!member || !botOutranks(member)) return;
+
+  if (action === 'delete') return;
   const modkit = require('../../core/modkit');
   const reason = `Automod: ${label} (${hit.reason})`;
-  const opts = { forceDm: true, context };
-  if (hit.action === 'warn') await modkit.warn(guild, message.author, client.user, reason, opts);
-  else if (hit.action === 'mute') await modkit.mute(guild, member, client.user, reason, hit.duration, opts);
-  else if (hit.action === 'kick') await modkit.kick(guild, member, client.user, reason, opts);
-  else if (hit.action === 'ban') await modkit.ban(guild, message.author, client.user, reason, { deleteDays: 1, ...opts });
+  const opts = { dm: false };
+  if (action === 'warn') await modkit.warn(guild, message.author, client.user, reason, opts);
+  else if (action === 'mute') await modkit.mute(guild, member, client.user, reason, hit.duration, opts);
+  else if (action === 'kick') await modkit.kick(guild, member, client.user, reason, opts);
+  else if (action === 'ban') await modkit.ban(guild, message.author, client.user, reason, { deleteDays: 1, ...opts });
 }
 
 /** Edits go through the same filters, so "post clean, then edit in the bad stuff" doesn't work. */

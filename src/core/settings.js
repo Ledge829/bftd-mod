@@ -22,7 +22,7 @@ function getSettings(guildId) {
 }
 
 function update(guildId, column, value) {
-  if (!['prefix', 'dm_on_action', 'default_mute_ms', 'jail_role_id', 'jail_channel_id', 'automod_staff_exempt'].includes(column)) throw new Error('bad column');
+  if (!['prefix', 'dm_on_action', 'default_mute_ms', 'jail_role_id', 'jail_channel_id', 'automod_staff_exempt', 'perm_mode'].includes(column)) throw new Error('bad column');
   ensure(guildId);
   run(`UPDATE guild_settings SET ${column} = ? WHERE guild_id = ?`, value, guildId);
   cache.delete(guildId);

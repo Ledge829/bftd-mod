@@ -98,7 +98,7 @@ const msg = (content, member, id = 'a1') => ({ content, guild, member, channel: 
   assert.ok(String(replies[0].content).includes("don't have permission") && replies[0].ephemeral);
 
   // ---- jail ----
-  class Coll extends Map { filter(fn) { const c = new Coll(); for (const [k, v] of this) if (fn(v, k)) c.set(k, v); return c; } map(fn) { return [...this].map(([k, v]) => fn(v, k)); } }
+  class Coll extends Map { some(fn) { for (const [k, v] of this) if (fn(v, k)) return true; return false; } filter(fn) { const c = new Coll(); for (const [k, v] of this) if (fn(v, k)) c.set(k, v); return c; } map(fn) { return [...this].map(([k, v]) => fn(v, k)); } }
   const role = (id, opts = {}) => ({ id, name: id, managed: false, comparePositionTo: () => -1, ...opts });
   const jr = role('JAIL');
   guild.roles.cache.set('JAIL', jr); guild.roles.cache.set('R1', role('R1')); guild.roles.cache.set('R2', role('R2')); guild.roles.cache.set('BOOST', role('BOOST', { managed: true }));
@@ -238,7 +238,7 @@ const msg = (content, member, id = 'a1') => ({ content, guild, member, channel: 
     assert.equal(m1.deleted, true);
     assert.equal(dms.length, 1, 'delete-only automod DMs the user');
     assert.ok(dms[0].embeds, 'DM is an embed');
-    assert.ok(notices.some((n) => /removed/.test(n.content) && n.content.includes('⚠️')), 'channel notice sent');
+    assert.ok(notices.some((n) => /removed/.test(n.content) && n.content.includes('🚫')), 'channel notice sent');
     // warn action: one DM (from the case), with case number + reason; works even with the DM setting off
     settings.update('g1', 'dm_on_action', 0);
     acfg.setAction('g1', 'invites', 'warn');
@@ -250,7 +250,7 @@ const msg = (content, member, id = 'a1') => ({ content, guild, member, channel: 
     engine.check(m3);
     await new Promise((r) => setTimeout(r, 120));
     assert.equal(dms.length, 1, 'automod warn DMs even when DM-on-action is off');
-    assert.ok(JSON.stringify(dms[0]).includes('Discord invites'), 'DM names the automod rule');
+    assert.ok(JSON.stringify(dms[0]).includes('invites are not allowed'), 'DM explains why in plain English');
     assert.ok(notices.some((n) => /warned/.test(n.content)), 'notice says the user was warned');
     // staff punishment via command DMs (setting back on)
     settings.update('g1', 'dm_on_action', 1);
@@ -258,6 +258,102 @@ const msg = (content, member, id = 'a1') => ({ content, guild, member, channel: 
     users['222222222222222222'].send = async (p) => { dms.push(p); };
     await handler.handle(client, msg('!warn 222222222222222222 breaking rules', modMember));
     assert.equal(dms.length, 1, 'manual warn DMs the user');
+  }
+
+
+  // ---- staff ranks ----
+  {
+    const ranks = require('../src/core/ranks');
+    const perms = require('../src/core/permissions');
+    const registry2 = require('../src/core/registry');
+    const { GROUPS } = require('../src/core/permGroups');
+    const all = new Set(registry2.all().map((c) => c.name));
+    for (const [g, d] of Object.entries(GROUPS)) for (const c of d.commands) assert.ok(all.has(c), `group ${g} references real command ${c}`);
+    const mkMember = (id, roleIds, native = []) => ({ id, guild, roles: { highest: { comparePositionTo: () => 1 }, cache: new Coll(roleIds.map((r) => [r, { id: r }])) }, permissions: { has: (f) => native.includes(f) } });
+    const cmd = (n) => registry2.find(n);
+    // build ranks through the real command (as an Administrator)
+    const adminM = mkMember('adm', [], [P.Administrator]);
+    await handler.handle(client, msg('!ranks create trialmod', adminM));
+    await handler.handle(client, msg('!ranks create headmod', adminM));
+    guild.roles.cache.set('222000000000000001', { id: '222000000000000001', name: 'Trial Mod' });
+    guild.roles.cache.set('222000000000000002', { id: '222000000000000002', name: 'Head Mod' });
+    await handler.handle(client, msg('!ranks addrole trialmod <@&222000000000000001>', adminM));
+    await handler.handle(client, msg('!ranks addrole headmod <@&222000000000000002>', adminM));
+    await handler.handle(client, msg('!ranks preset trialmod trial', adminM));
+    await handler.handle(client, msg('!ranks preset headmod head', adminM));
+    await handler.handle(client, msg('!ranks grant trialmod purge', adminM));
+    assert.deepEqual(ranks.list('g1').map((r) => r.name), ['headmod', 'trialmod']);
+    const trial = mkMember('t1', ['222000000000000001']);
+    const head = mkMember('h1', ['222000000000000002']);
+    assert.equal(perms.canUse(trial, cmd('warn')), true, 'trial can warn');
+    assert.equal(perms.canUse(trial, cmd('purge')), true, 'trial granted purge directly');
+    assert.equal(perms.canUse(trial, cmd('ban')), false, 'trial cannot ban');
+    assert.equal(perms.canUse(trial, cmd('automod')), false, 'trial cannot touch automod');
+    assert.equal(perms.canUse(head, cmd('ban')), true, 'head can ban');
+    assert.equal(perms.canUse(head, cmd('automod')), true, 'head can configure automod');
+    assert.equal(perms.canUse(head, cmd('ranks')), false, 'ranks command is owner/Administrator only');
+    assert.equal(perms.canUse(adminM, cmd('ranks')), true);
+    assert.equal(perms.canUse(trial, cmd('ping')), true, 'public commands unaffected');
+    // a native "mod" (Ban Members) with no rank: allowed in legacy mode, denied in ranks mode
+    const nativeMod = mkMember('n1', [], [P.BanMembers]);
+    assert.equal(perms.canUse(nativeMod, cmd('ban')), true, 'legacy mode honours native perms');
+    await handler.handle(client, msg('!ranks mode ranks', adminM));
+    assert.equal(perms.canUse(nativeMod, cmd('ban')), false, 'ranks mode ignores native perms');
+    assert.equal(perms.canUse(trial, cmd('warn')), true);
+    assert.equal(perms.canUse(adminM, cmd('ban')), true, 'Administrator always allowed');
+    assert.equal(perms.isStaff(trial), true); assert.equal(perms.isStaff(nativeMod), false);
+    // end-to-end: trial mod's !ban is silently ignored, !warn works
+    sent.length = 0;
+    await handler.handle(client, msg('!ban 222222222222222222 nope', trial));
+    assert.equal(sent.length, 0, 'unauthorised command gets no reply');
+    // slash denial uses the same check
+    replies.length = 0;
+    await slash.handle(client, { ...inter, commandName: 'ban', member: trial, user: { id: 't1' }, options: { getSubcommand: () => null, get: () => null } });
+    assert.ok(String(replies[0]?.content).includes("don't have permission"));
+    await handler.handle(client, msg('!ranks revoke trialmod purge', adminM));
+    assert.equal(perms.canUse(trial, cmd('purge')), false, 'revoke works');
+    await handler.handle(client, msg('!ranks mode legacy', adminM));
+  }
+
+  // ---- configurable automod messages ----
+  {
+    const acfg2 = require('../src/modules/automod/config');
+    const msgsM = require('../src/modules/automod/messages');
+    const adminM = { id: 'adm', guild, roles: plain.roles, permissions: { has: () => true } };
+    const mc = '999999999999999999';
+    guild.channels.cache.set(mc, { id: mc, parentId: null, name: 'trade2', isTextBased: () => true, permissionsFor: () => ({ has: () => true }) });
+    const cfgNow = () => acfg2.get('g1');
+    const hitCh = { kind: 'channel', rule: 'emojionly', scope: mc, why: 'x', reason: 'r', duration: 1 };
+    // built-in default is friendly, not an incident report
+    assert.ok(!/Trigger|Rule:/.test(msgsM.DEFAULTS.dm), 'default DM is no incident report');
+    await handler.handle(client, msg(`!automsg set notice channelrules {user} emojis only here!`, adminM));
+    await handler.handle(client, msg(`!automsg set dm <#${mc}> Hi {username} — post emojis only in {channel}.\\n{outcome}`, adminM));
+    await handler.handle(client, msg('!automsg set notice default Default notice {why}', adminM));
+    assert.equal(msgsM.resolve(cfgNow(), 'notice', hitCh), '{user} emojis only here!', 'channelrules beats default');
+    assert.ok(msgsM.resolve(cfgNow(), 'dm', hitCh).startsWith('Hi {username}'), 'channel-specific DM wins');
+    assert.equal(msgsM.resolve(cfgNow(), 'notice', { kind: 'automod', rule: 'spam' }), 'Default notice {why}');
+    await handler.handle(client, msg('!automsg off dm spam', adminM));
+    assert.equal(msgsM.resolve(cfgNow(), 'dm', { kind: 'automod', rule: 'spam' }), null, 'off disables');
+    await handler.handle(client, msg('!automsg set dm default bad {nonsense}', adminM));
+    assert.notEqual(msgsM.resolve(cfgNow(), 'dm', { kind: 'automod', rule: 'invites' }), 'bad {nonsense}', 'unknown placeholder rejected');
+    await handler.handle(client, msg('!automsg time 8', adminM));
+    assert.equal(cfgNow().noticeSeconds, 8);
+    // engine sends the customised texts
+    acfg2.setExempt('g1', CH, 'channel', false);
+    acfg2.setChannelRule('g1', CH, 'emojionly');
+    acfg2.setMessage('g1', `ch:${CH}`, 'notice', '{user} this is the trading rule: emojis only.');
+    acfg2.setMessage('g1', `ch:${CH}`, 'dm', 'Custom DM for {username}: {why}. {outcome}');
+    const dms2 = []; const notices2 = [];
+    const u = { id: '888888888888888888', tag: 'c#0', username: 'cust', bot: false, displayAvatarURL: () => '', send: async (p) => { dms2.push(p); } };
+    const cm = fm('typed words', { ...plain, id: u.id, user: u }, { author: u, channel: { id: CH, name: 'trading', parentId: null, send: async (p) => { notices2.push(p); return { delete: async () => {} }; } } });
+    assert.equal(engine.check(cm), true);
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(notices2.length, 1); assert.ok(notices2[0].content.includes('this is the trading rule'), 'custom channel notice used');
+    assert.ok(JSON.stringify(dms2[0]).includes('Custom DM for cust'), 'custom DM used');
+    acfg2.removeChannelRule('g1', CH);
+    // preview via slash arg builder
+    assert.equal(slash.argsFrom(fake('automsg', { type: 'dm', scope: 'default', text: 'hi {user}' }, 'set'), specs.automsg), 'set dm default hi {user}');
+    assert.equal(slash.argsFrom(fake('ranks', { rank: 'trialmod', permissions: 'warns mutes' }, 'grant'), specs.ranks), 'grant trialmod warns mutes');
   }
 
   // slash + prefix config commands round-trip

@@ -5,7 +5,7 @@ const { COLORS } = require('../../core/embeds');
 const { shift, extractId, resolveUser, resolveMember } = require('../../core/parse');
 const { UserError } = require('../../core/commandHandler');
 const registry = require('../../core/registry');
-const { levelOf, LEVELS } = require('../../core/permissions');
+const { canUse, isStaff } = require('../../core/permissions');
 const cases = require('../../core/cases');
 const { get } = require('../../db/database');
 
@@ -16,8 +16,7 @@ module.exports = [
     name: 'help', aliases: ['commands', 'h'], usage: 'help [command]',
     description: 'List commands, or show help for one.',
     async run(ctx) {
-      const mine = levelOf(ctx.member);
-      const visible = registry.all().filter((c) => LEVELS[c.level] <= mine);
+      const visible = registry.all().filter((c) => canUse(ctx.member, c));
       const [name] = shift(ctx.args);
       if (name) {
         const c = registry.find(name);
@@ -53,7 +52,7 @@ module.exports = [
         if (roles.length) e.addFields({ name: `Roles (${roles.length})`, value: roles.slice(0, 20).join(' ') + (roles.length > 20 ? ' …' : '') });
         if (member.communicationDisabledUntilTimestamp > Date.now()) e.addFields({ name: 'Muted until', value: `<t:${Math.floor(member.communicationDisabledUntilTimestamp / 1000)}:R>` });
       } else e.setFooter({ text: 'Not in this server' });
-      if (levelOf(ctx.member) >= LEVELS.mod) {
+      if (isStaff(ctx.member)) {
         const n = get("SELECT COUNT(*) AS c, SUM(type='warn') AS w FROM cases WHERE guild_id = ? AND user_id = ?", ctx.guild.id, user.id);
         e.addFields({ name: 'Moderation', value: `${n.c || 0} case(s) • ${n.w || 0} warning(s)` });
       }

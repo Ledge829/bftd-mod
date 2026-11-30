@@ -136,3 +136,31 @@ Object.assign(module.exports, {
     { name: 'clear', description: 'Remove every rule from a channel', options: [o('channel', 'channel', 'Channel or category', { required: true })] },
     { name: 'modes', description: 'Explain every mode', options: [] }] }
 });
+
+{
+  const SCOPE_CH = ['default', 'channelrules', 'spam', 'duplicates', 'mentions', 'invites', 'links', 'words', 'caps', 'emoji', 'zalgo', 'newlines', 'repeat'].map((c) => ({ name: c, value: c }));
+  const kind = () => o('string', 'type', 'Which message', { required: true, choices: [{ name: 'notice (in the channel)', value: 'notice' }, { name: 'dm (private message)', value: 'dm' }] });
+  const scope = () => o('string', 'scope', 'Applies to (default: everything)', { choices: SCOPE_CH });
+  const chScope = () => o('channel', 'channel', 'Or: only this channel\'s channel rules');
+  const PERM_HELP = 'Groups/commands, e.g. warns mutes bans purge (or all)';
+  Object.assign(module.exports, {
+    ranks: { ephemeral: true, subs: [
+      { name: 'list', description: 'Show all ranks', options: [] },
+      { name: 'perms', description: 'Show permission groups', options: [] },
+      { name: 'create', description: 'Create a rank (one word, e.g. trialmod)', options: [o('string', 'name', 'Rank name', { required: true })] },
+      { name: 'delete', description: 'Delete a rank', options: [o('string', 'rank', 'Rank name', { required: true })] },
+      { name: 'addrole', description: 'Attach a Discord role to a rank', options: [o('string', 'rank', 'Rank name', { required: true }), o('role', 'role', 'Discord role', { required: true })] },
+      { name: 'removerole', description: 'Detach a Discord role from a rank', options: [o('string', 'rank', 'Rank name', { required: true }), o('role', 'role', 'Discord role', { required: true })] },
+      { name: 'grant', description: 'Give a rank permissions', options: [o('string', 'rank', 'Rank name', { required: true }), o('string', 'permissions', PERM_HELP, { required: true })] },
+      { name: 'revoke', description: 'Take permissions away from a rank', options: [o('string', 'rank', 'Rank name', { required: true }), o('string', 'permissions', PERM_HELP, { required: true })] },
+      { name: 'preset', description: 'Give a rank a ready-made permission set', options: [o('string', 'rank', 'Rank name', { required: true }), o('string', 'preset', 'Preset', { required: true, choices: ['trial', 'mod', 'senior', 'head'].map((c) => ({ name: c, value: c })) })] },
+      { name: 'mode', description: 'legacy = ranks + old mod roles, ranks = ranks only', options: [o('string', 'mode', 'Mode', { required: true, choices: [{ name: 'legacy', value: 'legacy' }, { name: 'ranks', value: 'ranks' }] })] }] },
+    automsg: { ephemeral: true, subs: [
+      { name: 'show', description: 'Show customised messages and placeholders', options: [] },
+      { name: 'set', description: 'Change a notice or DM', options: [kind(), scope(), chScope(), o('string', 'text', 'Message text ({user} {why} {outcome} {message}… use \\n for new lines)', { required: true })] },
+      { name: 'off', description: 'Turn a notice or DM off', options: [kind(), scope(), chScope()] },
+      { name: 'reset', description: 'Go back to the default', options: [kind(), scope(), chScope()] },
+      { name: 'preview', description: 'See how a notice or DM looks', options: [kind(), scope(), chScope(), o('string', 'action', 'Pretend the action was…', { choices: ['delete', 'warn', 'mute', 'kick', 'ban'].map((c) => ({ name: c, value: c })) })] },
+      { name: 'time', description: 'How long channel notices stay (seconds)', options: [o('int', 'seconds', 'Seconds (1-60)', { required: true, min: 1, max: 60 })] }] }
+  });
+}

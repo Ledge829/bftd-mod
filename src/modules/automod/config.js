@@ -44,8 +44,12 @@ function load(guildId) {
     else e.modes[c.mode] = MODES[c.mode]?.value === 'regex' ? safeRegex(c.value) : MODES[c.mode]?.value === 'int' ? parseInt(c.value, 10) : c.value;
   }
 
+  const messages = new Map();
+  for (const m of all('SELECT scope, kind, template FROM automod_messages WHERE guild_id = ?', guildId)) messages.set(`${m.scope}|${m.kind}`, m.template);
+  const noticeSeconds = Math.min(60, Math.max(1, parseInt(messages.get('default|time'), 10) || 5));
+
   const cfg = {
-    guildId, rules, words: { exact, phrases, subRe, raw: lists.word },
+    guildId, messages, noticeSeconds, rules, words: { exact, phrases, subRe, raw: lists.word },
     linkAllow: new Set(lists.linkallow), linkBlock: new Set(lists.linkblock), inviteAllow: new Set(lists.inviteallow),
     exemptRoles, exemptChannels, channelRules,
     staffExempt: Boolean(settings.getSettings(guildId).automod_staff_exempt)
@@ -133,6 +137,16 @@ function removeChannelRule(guildId, channelId, mode) {
 const listChannelRules = (guildId, channelId) =>
   channelId ? all('SELECT * FROM channel_rules WHERE guild_id = ? AND channel_id = ? ORDER BY mode', guildId, channelId) : all('SELECT * FROM channel_rules WHERE guild_id = ? ORDER BY channel_id, mode', guildId);
 
+function setMessage(guildId, scope, kind, template) {
+  run('INSERT INTO automod_messages (guild_id, scope, kind, template) VALUES (?, ?, ?, ?) ON CONFLICT (guild_id, scope, kind) DO UPDATE SET template = excluded.template', guildId, scope, kind, template);
+  invalidate(guildId);
+}
+function removeMessage(guildId, scope, kind) {
+  const r = run('DELETE FROM automod_messages WHERE guild_id = ? AND scope = ? AND kind = ?', guildId, scope, kind);
+  invalidate(guildId);
+  return r.changes > 0;
+}
+
 function applyPreset(guildId, preset) {
   const sets = {
     basic: { spam: 1, duplicates: 1, mentions: 1, invites: 1, zalgo: 1, newlines: 1, repeat: 1 },
@@ -143,4 +157,4 @@ function applyPreset(guildId, preset) {
   });
 }
 
-module.exports = { get: get_, invalidate, setEnabled, setAction, setParam, resetRule, addList, removeList, clearList, addWord, setExempt, setStaffExempt, setChannelRule, removeChannelRule, listChannelRules, applyPreset, safeRegex };
+module.exports = { get: get_, invalidate, setMessage, removeMessage, setEnabled, setAction, setParam, resetRule, addList, removeList, clearList, addWord, setExempt, setStaffExempt, setChannelRule, removeChannelRule, listChannelRules, applyPreset, safeRegex };
