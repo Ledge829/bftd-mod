@@ -102,7 +102,7 @@ module.exports = [
     }
   },
   {
-    name: 'warn', aliases: ['w'], level: 'mod', usage: 'warn <user> <reason>',
+    name: 'warn', aliases: [], level: 'mod', usage: 'warn <user> <reason>',
     description: 'Warn a user. They are DMed and a case is logged.',
     async run(ctx) {
       const { user, rest } = await pick(ctx);

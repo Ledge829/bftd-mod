@@ -11,21 +11,43 @@ const { UserError } = require('../../core/commandHandler');
 const RULE_SCOPES = new Set(['default', 'channelrules', ...Object.keys(RULES)]);
 const KINDS = ['notice', 'dm'];
 
-/** scope token → stored scope key, or null when the token isn't a scope (then it is the start of the template text). */
-function parseScope(ctx, token) {
-  const t = (token || '').toLowerCase();
-  if (RULE_SCOPES.has(t)) return `${t}`;
-  const id = extractId(token);
-  if (id && ctx.guild.channels.cache.has(id)) return `ch:${id}`;
-  return null;
+/**
+ * Reads an optional scope off the front of the text: `#channel`, a channel rule mode (`emojionly`, `maxlines`…),
+ * both (`#trading emojionly`), `default`, `channelrules`, or an automod rule name. Returns { scope, text }.
+ */
+function takeScope(ctx, text) {
+  let rest = text || '';
+  let ch = null, mode = null, rule = null;
+  for (let i = 0; i < 3; i++) {
+    const [tok, r] = shift(rest);
+    if (!tok) break;
+    const t = tok.toLowerCase();
+    const id = extractId(tok);
+    if (!ch && !rule && id && ctx.guild.channels.cache.has(id)) { ch = id; rest = r; continue; }
+    if (!mode && !rule && MODES[t] && t !== 'action' && !RULE_SCOPES.has(t)) { mode = t; rest = r; continue; }
+    if (!ch && !mode && !rule && RULE_SCOPES.has(t)) { rule = t; rest = r; }
+    break;
+  }
+  const scope = ch && mode ? `ch:${ch}:${mode}` : ch ? `ch:${ch}` : mode ? `mode:${mode}` : rule;
+  return { scope, text: rest };
 }
-const scopeName = (s) => (s.startsWith('ch:') ? `<#${s.slice(3)}>` : `**${s}**`);
+const scopeName = (s) => {
+  if (s.startsWith('ch:')) { const [, id, mode] = s.split(':'); return `<#${id}>${mode ? ` (${mode})` : ''}`; }
+  if (s.startsWith('mode:')) return `**${s.slice(5)}** rule (all channels)`;
+  return `**${s}**`;
+};
 
 function sampleHit(scope) {
-  const isCh = scope.startsWith('ch:') || scope === 'channelrules';
-  return isCh
-    ? { kind: 'channel', rule: 'emojionly', scope: scope.slice(3), reason: 'channel rule: emojionly', why: MODES.emojionly.why, duration: 600000 }
-    : { kind: 'automod', rule: RULES[scope] ? scope : 'spam', reason: '8 messages in 5s', why: RULES[RULES[scope] ? scope : 'spam'].why, duration: 600000 };
+  let mode = null, chan = null;
+  if (scope.startsWith('ch:')) [, chan, mode] = scope.split(':');
+  else if (scope.startsWith('mode:')) mode = scope.slice(5);
+  const isCh = mode || chan || scope === 'channelrules';
+  if (isCh) {
+    mode = mode || 'emojionly';
+    return { kind: 'channel', rule: mode, scope: chan, channelId: chan, limit: MODES[mode].value === 'int' ? 5 : '', reason: `channel rule: ${mode}`, why: MODES[mode].why, duration: 600000 };
+  }
+  const r = RULES[scope] ? scope : 'spam';
+  return { kind: 'automod', rule: r, reason: '8 messages in 5s', why: RULES[r].why, duration: 600000 };
 }
 
 function preview(ctx, kind, scope, action = 'delete') {
@@ -47,11 +69,11 @@ module.exports = {
     const gid = ctx.guild.id;
     const help = () => new EmbedBuilder().setColor(COLORS.info).setTitle('Automod messages')
       .setDescription([
-        `**Set:** \`${ctx.prefix}automsg set <notice|dm> [default|channelrules|<rule>|#channel] <text>\``,
+        `**Set:** \`${ctx.prefix}automsg set <notice|dm> [scope] <text>\` — scope = \`default\`, \`channelrules\`, an automod rule (spam, invites…), a #channel, a channel-rule mode (\`emojionly\`, \`maxlines\`…), or a #channel plus a mode (\`#trading emojionly\`)`,
         `**Off:** \`${ctx.prefix}automsg off <notice|dm> [scope]\` • **Reset:** \`${ctx.prefix}automsg reset <notice|dm> [scope]\``,
         `**Preview:** \`${ctx.prefix}automsg preview <notice|dm> [scope]\` • **Time:** \`${ctx.prefix}automsg time <seconds>\` (how long the channel notice stays)`,
         '',
-        'Most specific wins: a **#channel** beats **channelrules**, a **rule name** (spam, invites…) beats **default**. Without a scope, `default` is used.',
+        'Most specific wins: **#channel + mode** → **#channel** → **mode** → **channelrules** → **default**. Without a scope, `default` is used.',
         `Use \`\\n\` for a new line. **Placeholders:** ${Object.entries(msgs.PLACEHOLDERS).map(([k, v]) => `\`{${k}}\` ${v}`).join(' • ')}`
       ].join('\n'));
 
@@ -71,9 +93,7 @@ module.exports = {
         const [kindTok, r2] = shift(rest);
         const kind = (kindTok || '').toLowerCase();
         if (!KINDS.includes(kind)) throw new UserError(`First say which message: \`notice\` (in the channel) or \`dm\`. Example: \`${ctx.prefix}automsg set dm default Hey {username}…\``);
-        const [scopeTok, r3] = shift(r2);
-        const scope = parseScope(ctx, scopeTok);
-        const text = scope ? r3 : r2; // no scope given → "default" and everything after kind is the template
+        const { scope, text } = takeScope(ctx, r2);
         const useScope = scope || 'default';
         if (sub === 'preview') {
           const action = ['delete', 'warn', 'mute', 'kick', 'ban'].includes((text || '').toLowerCase()) ? text.toLowerCase() : 'delete';
@@ -84,17 +104,17 @@ module.exports = {
         }
         if (sub === 'off') {
           config.setMessage(gid, useScope, kind, '__off__');
-          return ctx.reply(ok(`The ${kind} for ${useScope.startsWith('ch:') ? `<#${useScope.slice(3)}>` : useScope} is now switched off.`));
+          return ctx.reply(ok(`The ${kind} for ${scopeName(useScope)} is now switched off.`));
         }
         if (sub === 'reset') {
-          return ctx.reply(config.removeMessage(gid, useScope, kind) ? ok(`Reset the ${kind} for ${useScope.startsWith('ch:') ? `<#${useScope.slice(3)}>` : useScope} to the default.`) : 'That was already using the default.');
+          return ctx.reply(config.removeMessage(gid, useScope, kind) ? ok(`Reset the ${kind} for ${scopeName(useScope)} to the default.`) : 'That was already using the default.');
         }
         if (!text) throw new UserError(`Include the message text. Example: \`${ctx.prefix}automsg set ${kind} ${useScope === 'default' ? '' : useScope + ' '}Hey {username}, …\``);
         if (text.length > 1000) throw new UserError('Keep it under 1000 characters.');
         const unknown = [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).filter((k) => !(k in msgs.PLACEHOLDERS));
         if (unknown.length) throw new UserError(`Unknown placeholder(s): ${[...new Set(unknown)].map((u) => `{${u}}`).join(', ')}. Available: ${Object.keys(msgs.PLACEHOLDERS).map((k) => `{${k}}`).join(' ')}`);
         config.setMessage(gid, useScope, kind, text);
-        return ctx.reply({ content: ok(`${kind === 'dm' ? 'DM' : 'Channel notice'} updated for ${useScope.startsWith('ch:') ? `<#${useScope.slice(3)}>` : useScope}. Preview:`) + `\n${preview(ctx, kind, useScope).slice(0, 1500)}` });
+        return ctx.reply({ content: ok(`${kind === 'dm' ? 'DM' : 'Channel notice'} updated for ${scopeName(useScope)}. Preview:`) + `\n${preview(ctx, kind, useScope).slice(0, 1500)}` });
       }
       default:
         return ctx.reply({ embeds: [help()] });

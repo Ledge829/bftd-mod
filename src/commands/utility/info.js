@@ -38,7 +38,7 @@ module.exports = [
     }
   },
   {
-    name: 'userinfo', aliases: ['ui', 'whois', 'user'], usage: 'userinfo [user]', description: 'Information about a user.',
+    name: 'userinfo', aliases: ['w', 'ui', 'whois', 'user'], usage: 'userinfo [user]', description: 'Information about a user.',
     async run(ctx) {
       const [tok] = shift(ctx.args);
       const user = tok ? await resolveUser(ctx.client, tok) : ctx.author;

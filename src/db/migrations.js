@@ -218,5 +218,44 @@ module.exports = [
         PRIMARY KEY (guild_id, scope, kind)
       );
     `
+  },
+  {
+    id: 5,
+    name: 'message counting',
+    sql: `
+      CREATE TABLE msg_counts (
+        guild_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        total INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (guild_id, user_id)
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_msg_counts_total ON msg_counts (guild_id, total DESC);
+      CREATE TABLE msg_channel_counts (
+        guild_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        channel_id TEXT NOT NULL,
+        count INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (guild_id, user_id, channel_id)
+      ) WITHOUT ROWID;
+      CREATE TABLE msg_daily (
+        guild_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        day INTEGER NOT NULL,
+        count INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (guild_id, user_id, day)
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_msg_daily_day ON msg_daily (guild_id, day);
+      CREATE TABLE msg_state (
+        guild_id TEXT NOT NULL,
+        channel_id TEXT NOT NULL,
+        live_cursor TEXT NOT NULL,
+        bf_before TEXT,
+        bf_done INTEGER NOT NULL DEFAULT 0,
+        bf_count INTEGER NOT NULL DEFAULT 0,
+        skipped INTEGER NOT NULL DEFAULT 0,
+        skip_reason TEXT,
+        PRIMARY KEY (guild_id, channel_id)
+      ) WITHOUT ROWID;
+    `
   }
 ];

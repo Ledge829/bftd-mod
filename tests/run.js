@@ -359,6 +359,129 @@ const msg = (content, member, id = 'a1') => ({ content, guild, member, channel: 
     assert.equal(slash.argsFrom(fake('ranks', { rank: 'trialmod', permissions: 'warns mutes' }, 'grant'), specs.ranks), 'grant trialmod warns mutes');
   }
 
+
+  // per-mode messages: emojionly and maxlines in the same channel get different notice/DM
+  {
+    const acfg3 = require('../src/modules/automod/config');
+    acfg3.removeMessage('g1', `ch:${CH}`, 'notice'); acfg3.removeMessage('g1', `ch:${CH}`, 'dm');
+    const msgsM = require('../src/modules/automod/messages');
+    const adminM = { id: 'adm', guild, roles: plain.roles, permissions: { has: () => true } };
+    await handler.handle(client, msg(`!automsg set notice emojionly {user} emojis only in here`, adminM));
+    await handler.handle(client, msg(`!automsg set notice maxlines {user} keep it under {limit} lines`, adminM));
+    await handler.handle(client, msg(`!automsg set dm <#${CH}> maxlines Too long ({limit} lines max) in {channel}`, adminM));
+    const c = acfg3.get('g1');
+    const e1 = { kind: 'channel', rule: 'emojionly', scope: CH, channelId: CH };
+    const e2 = { kind: 'channel', rule: 'maxlines', scope: CH, channelId: CH };
+    assert.equal(msgsM.resolve(c, 'notice', e1), '{user} emojis only in here');
+    assert.equal(msgsM.resolve(c, 'notice', e2), '{user} keep it under {limit} lines');
+    assert.ok(msgsM.resolve(c, 'dm', e2).startsWith('Too long'), 'channel+mode dm');
+    assert.ok(!msgsM.resolve(c, 'dm', e1).startsWith('Too long'), 'other mode unaffected');
+    // channel + mode combined
+    await handler.handle(client, msg(`!automsg set notice <#${CH}> emojionly TRADING emoji rule`, adminM));
+    assert.equal(msgsM.resolve(acfg3.get('g1'), 'notice', e1), 'TRADING emoji rule', 'channel+mode beats mode');
+    assert.equal(slash.argsFrom(fake('automsg', { type: 'notice', channel: CH, mode: 'maxlines', text: 'x' }, 'set'), specs.automsg), `set notice <#${CH}> maxlines x`);
+    ['emojionly', 'maxlines'].forEach((m) => acfg3.removeMessage('g1', `mode:${m}`, 'notice'));
+    acfg3.removeMessage('g1', `ch:${CH}:emojionly`, 'notice'); acfg3.removeMessage('g1', `ch:${CH}:maxlines`, 'dm');
+  }
+
+
+  // ---- message counter ----
+  {
+    const counter = require('../src/modules/messageCounter');
+    const BASE = 1000000000000000000n;
+    const idOf = (i) => (BASE + BigInt(i)).toString();
+    const NOW = Date.now();
+    const GC = 'G9';
+    const store2 = [];
+    const mk = (i, uid, extra = {}) => ({ id: idOf(i), channelId: 'CH-A', content: 'x', guild: { id: GC }, author: { id: uid, bot: false }, webhookId: null, type: 0, createdTimestamp: NOW - (1000 - i) * 1000, ...extra });
+    // 250 historical messages from alice/bob/bot, ids 1..250
+    for (let i = 1; i <= 250; i++) store2.push(mk(i, i % 5 === 0 ? 'bob' : i % 7 === 0 ? 'botty' : 'alice', i % 7 === 0 && i % 5 !== 0 ? { author: { id: 'botty', bot: true } } : {}));
+    const histAlice = store2.filter((m) => m.author.id === 'alice').length;
+    const histBob = store2.filter((m) => m.author.id === 'bob').length;
+    const chA = {
+      id: 'CH-A', lastMessageId: idOf(250), messages: {
+        fetch: async ({ limit, before, after }) => {
+          let list = store2.slice();
+          if (before) list = list.filter((m) => BigInt(m.id) < BigInt(before)).sort((a, b) => (BigInt(b.id) > BigInt(a.id) ? 1 : -1)).slice(0, limit);
+          else if (after) list = list.filter((m) => BigInt(m.id) > BigInt(after)).sort((a, b) => (BigInt(a.id) > BigInt(b.id) ? 1 : -1)).slice(0, limit);
+          return new Map(list.map((m) => [m.id, m]));
+        }
+      },
+      isTextBased: () => true, isThread: () => false, permissionsFor: () => ({ has: () => true }), guild: null
+    };
+    const g9 = { id: GC, channels: { cache: new Map([['CH-A', chA]]), fetchActiveThreads: async () => ({ threads: new Map() }) }, members: { me: {} } };
+    chA.guild = g9;
+    const c9 = { guilds: { cache: new Map([[GC, g9]]) }, channels: { cache: new Map([['CH-A', chA]]), fetch: async () => chA } };
+
+    await counter.initChannels(c9);
+    assert.equal(counter._states.get('CH-A').cursor.toString(), idOf(250), 'cursor starts at the newest message');
+    // live messages after init
+    counter.onMessage({ ...mk(251, 'alice'), channelId: 'CH-A' }); store2.push(mk(251, 'alice'));
+    counter.onMessage({ ...mk(251, 'alice'), channelId: 'CH-A' }); // duplicate event for the same message
+    assert.equal(counter.userStats(GC, 'alice').total, 1, 'live message counted once, duplicate ignored');
+    // history backfill: counts old messages exactly, never the live one again
+    await counter.startBackfill(c9, GC);
+    for (let i = 0; i < 100 && counter.backfillStatus(GC).job.running; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(counter.userStats(GC, 'alice').total, histAlice + 1, 'alice = history + live, no double count');
+    assert.equal(counter.userStats(GC, 'bob').total, histBob, 'bob history only');
+    assert.equal(counter.userStats(GC, 'botty').total, 0, 'bots are never counted');
+    assert.equal(counter.backfillStatus(GC).completedAt !== null, true, 'backfill marked complete');
+    // downtime: messages arrive while the bot is offline (no events), catch-up must find them exactly once
+    for (let i = 252; i <= 400; i++) store2.push(mk(i, i % 2 ? 'alice' : 'bob'));
+    await counter.catchUpAll(c9);
+    const afterCatch = counter.userStats(GC, 'alice').total;
+    assert.equal(afterCatch, histAlice + 1 + 74, 'downtime messages recovered');
+    await counter.catchUpAll(c9); await counter.catchUpAll(c9);
+    assert.equal(counter.userStats(GC, 'alice').total, afterCatch, 'repeated catch-up never double counts');
+    // live message arriving DURING catch-up is queued and applied once
+    store2.push(mk(401, 'bob'));
+    const p = counter.catchUpAll(c9);
+    counter.onMessage({ ...mk(402, 'bob'), channelId: 'CH-A' }); store2.push(mk(402, 'bob'));
+    await p;
+    counter.onMessage({ ...mk(402, 'bob'), channelId: 'CH-A' });
+    const bobNow = counter.userStats(GC, 'bob').total;
+    await counter.catchUpAll(c9);
+    assert.equal(counter.userStats(GC, 'bob').total, bobNow, 'no duplicates around concurrent live + catch-up');
+    assert.equal(bobNow, histBob + 75 + 2, 'bob exact');
+    // totals consistent with per-period numbers and leaderboard
+    const st = counter.userStats(GC, 'bob');
+    assert.ok(st.week <= st.total && st.channels[0].channel_id === 'CH-A');
+    assert.equal(counter.top(GC, 'all')[0].user_id, 'alice');
+    // restart: cursors persisted with the counts (same transaction)
+    counter.flush();
+    const { get: dbget } = require('../src/db/database');
+    assert.equal(dbget('SELECT live_cursor FROM msg_state WHERE channel_id = ?', 'CH-A').live_cursor, idOf(402));
+    // commands
+    sent.length = 0;
+    guild.id = 'g1';
+    await handler.handle(client, msg('!messages', modMember));
+    assert.ok(sent.some((p2) => p2.embeds), '?messages replies with an embed');
+    assert.equal(registry.find('m').name, 'messages');
+  }
+
+  // ---- modstats / userinfo alias ----
+  {
+    const reg = require('../src/core/registry');
+    assert.equal(reg.find('w').name, 'userinfo', '?w is userinfo');
+    assert.equal(reg.find('ms').name, 'modstats', '?ms is modstats');
+    const MOD = '555500000000000001';
+    users[MOD] = { id: MOD, tag: 'moddy#0', username: 'moddy', bot: false, send: async () => {}, displayAvatarURL: () => '' };
+    const mkCase = (type, ageDays) => { const c = cases.createCase({ guildId: 'g1', type, user: { id: '222222222222222222', tag: 'v' }, moderator: { id: MOD, tag: 'moddy#0' } }); require('../src/db/database').run('UPDATE cases SET created_at = ? WHERE id = ?', Date.now() - ageDays * 864e5, c.id); };
+    ['warn', 'warn', 'mute', 'ban'].forEach((t) => mkCase(t, 1));
+    ['warn', 'kick'].forEach((t) => mkCase(t, 15));
+    ['ban', 'warn'].forEach((t) => mkCase(t, 90));
+    sent.length = 0;
+    await handler.handle(client, msg(`!ms ${MOD}`, modMember));
+    const out = JSON.stringify(sent.find((p2) => p2.embeds));
+    // warns: 2 in 7d, 3 in 30d, 4 all; total 4 / 6 / 8
+    assert.match(out, /Warns\s+2\s+3\s+4/, 'warns row');
+    assert.match(out, /Bans\s+1\s+1\s+2/, 'bans row');
+    assert.match(out, /Total\s+4\s+6\s+8/, 'total row');
+    sent.length = 0;
+    await handler.handle(client, msg('!modstats top week', modMember));
+    assert.ok(JSON.stringify(sent.find((p2) => p2.embeds)).includes(MOD), 'leaderboard lists the moderator');
+  }
+
   // slash + prefix config commands round-trip
   assert.equal(slash.argsFrom(fake('channelrule', { channel: CH, mode: 'emojionly' }, 'set'), specs.channelrule), `set <#${CH}> emojionly`);
   assert.equal(slash.argsFrom(fake('automod', { rule: 'spam', action: 'mute', duration: '10m' }, 'action'), specs.automod), 'action spam mute 10m');

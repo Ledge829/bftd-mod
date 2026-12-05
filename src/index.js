@@ -16,6 +16,8 @@ const afk = require('./modules/afk');
 const store = require('./modules/messageStore');
 const scheduler = require('./modules/scheduler');
 const automod = require('./modules/automod/engine');
+const counter = require('./modules/messageCounter');
+counter.load();
 
 const client = new Client({
   intents: [I.Guilds, I.GuildMembers, I.GuildMessages, I.MessageContent, I.GuildModeration, I.GuildVoiceStates, I.GuildInvites, I.GuildExpressions],
@@ -37,6 +39,9 @@ client.once('clientReady', () => {
   logger.init(client);
   store.start();
   scheduler.start(client);
+  counter.start(client).catch((e) => console.error('[messageCounter] start failed:', e));
+  client.on('shardResume', () => counter.resync(client));
+  client.on('shardReady', () => counter.resync(client));
   require('./slash/adapter').register(client).catch((e) => console.error('[slash] registration failed:', e.message));
   require('./modules/logEvents').start(client);
   require('./modules/auditWatcher').start(client);
@@ -49,6 +54,7 @@ client.on('messageCreate', async (message) => {
   try {
     if (!message.guild || message.author.bot) return;
     if (config.guildId && message.guild.id !== config.guildId) return;
+    counter.onMessage(message);
     if (automod.check(message)) return;
     const handled = await handler.handle(client, message);
     const prefix = require('./core/settings').getPrefix(message.guild.id);
@@ -82,6 +88,7 @@ async function shutdown(sig) {
   console.log(`[boot] ${sig} received, saving and shutting down…`);
   try {
     store.flush();
+    counter.flush();
     await logger.flush();
   } catch {
     /* best effort */

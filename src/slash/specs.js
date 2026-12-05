@@ -37,7 +37,14 @@ module.exports = {
   cases: { options: [user('User (default: you)', false), o('int', 'page', 'Page', { min: 1 })], build: (v) => join(v.user, v.page) },
   warnings: { options: [user('User (default: you)', false), o('int', 'page', 'Page', { min: 1 })], build: (v) => join(v.user, v.page) },
   notes: { options: [user('User (default: you)', false), o('int', 'page', 'Page', { min: 1 })], build: (v) => join(v.user, v.page) },
-  modstats: { options: [user('Moderator (default: you)', false), o('int', 'page', 'Page', { min: 1 })], build: (v) => join(v.user, v.page) },
+  modstats: { options: [user('Moderator (default: you)', false), o('string', 'top', 'Or show the leaderboard for a period', { choices: [{ name: 'top - past week', value: 'week' }, { name: 'top - past month', value: 'month' }, { name: 'top - all time', value: 'all' }] })], build: (v) => (v.top ? `top ${v.top}` : m(v, 'user')) },
+  modcases: { options: [user('Moderator (default: you)', false), o('int', 'page', 'Page', { min: 1 })], build: (v) => join(v.user, v.page) },
+  messages: { options: [user('User (default: you)', false)], build: (v) => m(v, 'user') },
+  msgtop: { options: [o('string', 'period', 'Time period', { choices: ['today', 'week', 'month', 'all'].map((c) => ({ name: c, value: c })) })], build: (v) => m(v, 'period') },
+  msgbackfill: { ephemeral: true, subs: [
+    { name: 'start', description: 'Import old message history (runs in the background)', options: [] },
+    { name: 'pause', description: 'Pause the import', options: [] },
+    { name: 'status', description: 'Show import progress', options: [] }] },
   case: { options: [o('int', 'number', 'Case number', { required: true, min: 1 })], build: (v) => String(v.number) },
   reason: { options: [o('int', 'number', 'Case number', { required: true, min: 1 }), o('string', 'reason', 'New reason', { required: true })], build: (v) => join(v.number, v.reason) },
   delcase: { options: [o('int', 'number', 'Case number', { required: true, min: 1 })], build: (v) => String(v.number) },
@@ -141,7 +148,8 @@ Object.assign(module.exports, {
   const SCOPE_CH = ['default', 'channelrules', 'spam', 'duplicates', 'mentions', 'invites', 'links', 'words', 'caps', 'emoji', 'zalgo', 'newlines', 'repeat'].map((c) => ({ name: c, value: c }));
   const kind = () => o('string', 'type', 'Which message', { required: true, choices: [{ name: 'notice (in the channel)', value: 'notice' }, { name: 'dm (private message)', value: 'dm' }] });
   const scope = () => o('string', 'scope', 'Applies to (default: everything)', { choices: SCOPE_CH });
-  const chScope = () => o('channel', 'channel', 'Or: only this channel\'s channel rules');
+  const chScope = () => o('channel', 'channel', 'Only this channel (can combine with mode)');
+  const modeScope = () => o('string', 'mode', 'Only this channel rule (e.g. emojionly, maxlines)', { choices: ['emojionly', 'mediaonly', 'textonly', 'nolinks', 'linksonly', 'noinvites', 'nomentions', 'noemoji', 'nocaps', 'minlength', 'maxlength', 'maxlines', 'contains', 'notcontains', 'regex', 'blockregex'].map((c) => ({ name: c, value: c })) });
   const PERM_HELP = 'Groups/commands, e.g. warns mutes bans purge (or all)';
   Object.assign(module.exports, {
     ranks: { ephemeral: true, subs: [
@@ -157,10 +165,10 @@ Object.assign(module.exports, {
       { name: 'mode', description: 'legacy = ranks + old mod roles, ranks = ranks only', options: [o('string', 'mode', 'Mode', { required: true, choices: [{ name: 'legacy', value: 'legacy' }, { name: 'ranks', value: 'ranks' }] })] }] },
     automsg: { ephemeral: true, subs: [
       { name: 'show', description: 'Show customised messages and placeholders', options: [] },
-      { name: 'set', description: 'Change a notice or DM', options: [kind(), scope(), chScope(), o('string', 'text', 'Message text ({user} {why} {outcome} {message}… use \\n for new lines)', { required: true })] },
-      { name: 'off', description: 'Turn a notice or DM off', options: [kind(), scope(), chScope()] },
-      { name: 'reset', description: 'Go back to the default', options: [kind(), scope(), chScope()] },
-      { name: 'preview', description: 'See how a notice or DM looks', options: [kind(), scope(), chScope(), o('string', 'action', 'Pretend the action was…', { choices: ['delete', 'warn', 'mute', 'kick', 'ban'].map((c) => ({ name: c, value: c })) })] },
+      { name: 'set', description: 'Change a notice or DM', options: [kind(), scope(), chScope(), modeScope(), o('string', 'text', 'Message text ({user} {why} {outcome} {message}… use \\n for new lines)', { required: true })] },
+      { name: 'off', description: 'Turn a notice or DM off', options: [kind(), scope(), chScope(), modeScope()] },
+      { name: 'reset', description: 'Go back to the default', options: [kind(), scope(), chScope(), modeScope()] },
+      { name: 'preview', description: 'See how a notice or DM looks', options: [kind(), scope(), chScope(), modeScope(), o('string', 'action', 'Pretend the action was…', { choices: ['delete', 'warn', 'mute', 'kick', 'ban'].map((c) => ({ name: c, value: c })) })] },
       { name: 'time', description: 'How long channel notices stay (seconds)', options: [o('int', 'seconds', 'Seconds (1-60)', { required: true, min: 1, max: 60 })] }] }
   });
 }

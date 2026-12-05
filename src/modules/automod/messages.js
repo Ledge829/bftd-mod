@@ -61,9 +61,14 @@ function buildVars({ kind, message, hit, label, action }) {
 
 const render = (template, vars) => template.replace(/\\n/g, '\n').replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m)).trim();
 
-/** Most specific template wins: channel → "channelrules"/rule name → default → built-in. null = switched off. */
+/** Most specific wins: channel+mode → channel → mode (any channel) → "channelrules" / rule name → default → built-in. null = switched off. */
 function resolve(cfg, kind, hit) {
-  const scopes = hit.kind === 'channel' ? [`ch:${hit.scope}`, 'channelrules', 'default'] : [hit.rule, 'default'];
+  const scopes = [];
+  if (hit.kind === 'channel') {
+    for (const id of new Set([hit.channelId, hit.scope].filter(Boolean))) scopes.push(`ch:${id}:${hit.rule}`);
+    for (const id of new Set([hit.channelId, hit.scope].filter(Boolean))) scopes.push(`ch:${id}`);
+    scopes.push(`mode:${hit.rule}`, 'channelrules', 'default');
+  } else scopes.push(hit.rule, 'default');
   for (const s of scopes) {
     const t = cfg.messages.get(`${s}|${kind}`);
     if (t === '__off__') return null;

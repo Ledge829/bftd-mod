@@ -52,7 +52,7 @@ Rules: spam, duplicates, mentions, invites, links, words, caps, emoji, zalgo, ne
 - `?warnthreshold set 3 mute 1h` — punish automatically when someone reaches N warnings (works for manual and automod warns).
 - Log to a channel with `?logs set automod #automod-log` (falls back to the mod log).
 **DMs and notices:** every automod trigger DMs the user (what rule, what they said, which channel, the action and case #) — even delete-only rules, and even if the DM-on-action setting is off. A short notice also appears in the channel (`@user, … Your message was removed / You have been warned`) and deletes itself after 5 seconds. Manual punishments (commands, slash commands, jail, warn thresholds) DM the user too, controlled by `?settings dm on|off` (default on). Punishments done by hand in Discord's UI are captured as cases and DMed best-effort — a banned or kicked user can no longer be messaged by then, because they no longer share a server with the bot.
-**Customise what people see** with `?automsg`: `?automsg set notice <default|channelrules|rule|#channel> <text>`, `?automsg set dm …`, `off`, `reset`, `preview`, `time <seconds>`. Placeholders: `{user} {username} {server} {channel} {message} {rule} {why} {trigger} {action} {outcome} {duration}`; `\n` = new line. Most specific wins (a #channel beats channelrules; a rule name beats default). Example for your trading channel:
+**Customise what people see** with `?automsg`: `?automsg set notice <default|channelrules|rule|#channel> <text>`, `?automsg set dm …`, `off`, `reset`, `preview`, `time <seconds>`. Placeholders: `{user} {username} {server} {channel} {message} {rule} {why} {trigger} {action} {outcome} {duration}`; `\n` = new line. Most specific wins (a #channel beats channelrules; a rule name beats default). Scopes also include a channel-rule mode, so each rule in your trading channel can have its own text: `?automsg set notice #trading emojionly …`, `?automsg set notice #trading maxlines … {limit} lines …`, or `?automsg set dm emojionly …` for every channel using that rule. Most specific wins: #channel+mode → #channel → mode → channelrules → default. Example for your trading channel:
 `?automsg set notice #trading {user} this channel is emojis only — no text, please.`
 `?automsg set dm #trading Hey {username}, #trading only allows emojis, so I removed your message. {outcome}`
 The default DM is short and friendly (what was removed, why in plain English, what happened to you, your message quoted), not an incident report.
@@ -62,7 +62,17 @@ Edited messages are re-checked, so "post clean, edit in the bad text" doesn't wo
 `?channelrule set #trading emojionly` — anything that isn't purely emojis (text, attachments, stickers) is deleted instantly, with a short notice.
 Modes: emojionly, mediaonly, textonly, nolinks, linksonly, noinvites, nomentions, noemoji, nocaps, minlength N, maxlength N, maxlines N (max lines per message), contains TEXT, notcontains TEXT, regex PATTERN (e.g. `^(wtt|lf)\b`), blockregex, and `action delete|warn|mute`. Combine several on one channel; rules on a category cover all its channels (and threads/forum posts). `?channelrule list`, `remove #chan [mode]`, `modes`.
 
-## Commands (59)
+## Message counter (`?messages`, `?m`)
+`?messages [user]` (alias `?m`) shows total messages sent in the server, plus today / 7 days / 30 days, server rank and favourite channels. `?msgtop [today|week|month|all]` is the leaderboard.
+- **Live and 24/7:** every message is counted as it is sent. The count never double-counts: each channel keeps a cursor (newest counted message) saved in the same database transaction as the counts. On every start, every reconnect and every hour the bot re-reads everything after that cursor, so downtime, restarts and dropped gateway events can't leave gaps.
+- **Before the counter existed:** run `?msgbackfill start` once. It walks every channel, thread and forum post backwards through history in the background (resumable, survives restarts) and adds old messages without ever overlapping the live range. `?msgbackfill status` shows progress, `pause` stops it. On a big server this takes hours (Discord limits history reads); the bot keeps working meanwhile. Messages that were already deleted before the import can't be counted, bot messages are never counted, and channels the bot can't read are skipped (shown in status; give it View Channel + Read Message History).
+
+## Moderator stats (`?modstats`, `?ms`)
+`?ms [moderator]` shows a table of that moderator's warns, mutes, kicks, bans, jails, unbans, unmutes and notes for the past 7 days, past 30 days and all time, with totals. `?ms top [week|month|all]` ranks every moderator. It is counted live from the case log (including bans/kicks/timeouts done in Discord's UI), so it's always current, but it only covers actions since the bot started logging. `?modcases [mod]` lists the individual cases a moderator handled.
+
+`?w` is the same as `?userinfo`. (`?w` used to be a shortcut for `?warn`; use `?warn`.)
+
+## Commands (63)
 **Moderation:** jail, unjail, jailed, jailsetup, ban (`-d 0-7`), tempban, unban, kick, softban, mute/timeout, unmute, warn, note, massban, purge (filters: @user, bots, links, attachments, contains), slowmode, lock/unlock (timed), nick, role
 **Cases:** cases/modlogs, warnings, notes, modstats, case, reason, delcase, clearwarnings, modlog
 **Automod/admin:** ranks, automsg, automod, automodexempt, badwords, automodlist, warnthreshold, channelrule, prefix, modrole, adminrole, logs, settings

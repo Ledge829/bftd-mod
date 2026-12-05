@@ -17,7 +17,7 @@ const GROUPS = {
   members: { desc: 'Change nicknames and toggle roles', commands: ['nick', 'role'] },
   embeds: { desc: 'Send as the bot: say, embeds, webhooks', commands: ['say', 'embed', 'embedjson', 'webhook', 'embedsave', 'embedpost', 'embedlist', 'embeddelete', 'editembed'] },
   automod: { desc: 'Configure automod, channel rules, banned words, warn thresholds', commands: ['automod', 'automodexempt', 'badwords', 'automodlist', 'warnthreshold', 'channelrule', 'automsg'] },
-  config: { desc: 'Bot settings: logs, mod log, prefix, jail setup', commands: ['prefix', 'logs', 'settings', 'modlog', 'modrole', 'adminrole', 'jailsetup'] }
+  config: { desc: 'Bot settings: logs, mod log, prefix, jail setup', commands: ['prefix', 'logs', 'settings', 'modlog', 'modrole', 'adminrole', 'jailsetup', 'msgbackfill'] }
 };
 
 const PRESETS = {

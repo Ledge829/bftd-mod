@@ -2,6 +2,7 @@
 
 const { EmbedBuilder } = require('discord.js');
 const cases = require('../../core/cases');
+const { all, get } = require('../../db/database');
 const { caseEmbed, label, COLORS, ok } = require('../../core/embeds');
 const { pick } = require('../../core/target');
 const { shift, extractId, resolveUser, truncate, formatDuration } = require('../../core/parse');
@@ -65,11 +66,47 @@ module.exports = [
     }
   },
   {
-    name: 'modstats', aliases: ['modcases'], level: 'mod', usage: 'modstats [moderator]',
-    description: 'Show cases handled by a moderator.',
+    name: 'modcases', aliases: ['modhistory'], level: 'mod', usage: 'modcases [moderator] [page]',
+    description: 'List the individual cases a moderator has handled.',
     async run(ctx) {
       const { user, page: p } = await userArg(ctx);
       await ctx.reply({ embeds: [historyEmbed(`Cases by ${user.tag ?? user.username}`, cases.modCases(ctx.guild.id, user.id, 500), p, user)] });
+    }
+  },
+  {
+    name: 'modstats', aliases: ['ms'], level: 'mod', usage: 'modstats [moderator] | modstats top [week|month|all]',
+    description: 'Moderation statistics for a moderator: actions in the past week, past month and all time. `modstats top` ranks everyone.',
+    async run(ctx) {
+      const [first, rest] = shift(ctx.args);
+      if (first && first.toLowerCase() === 'top') {
+        const period = ['week', 'month', 'all'].includes(rest.toLowerCase()) ? rest.toLowerCase() : 'week';
+        const since = period === 'week' ? Date.now() - 7 * 864e5 : period === 'month' ? Date.now() - 30 * 864e5 : 0;
+        const rows = all("SELECT moderator_id, COUNT(*) AS n FROM cases WHERE guild_id = ? AND created_at >= ? AND type != 'note' AND moderator_id IS NOT NULL GROUP BY moderator_id ORDER BY n DESC LIMIT 15", ctx.guild.id, since);
+        return ctx.reply({ embeds: [new EmbedBuilder().setColor(COLORS.info).setTitle(`Top moderators — ${{ week: 'past week', month: 'past month', all: 'all time' }[period]}`)
+          .setDescription(rows.length ? rows.map((r, i) => `**${i + 1}.** <@${r.moderator_id}> — ${r.n.toLocaleString('en-US')} action${r.n === 1 ? '' : 's'}`).join('\n') : 'No moderation actions yet.')
+          .setFooter({ text: 'Counts warns, mutes, kicks, bans, jails and their reversals' })] });
+      }
+      const user = first ? await resolveUser(ctx.client, first) : ctx.author;
+      if (!user) throw new UserError("I couldn't find that user.");
+      const now = Date.now();
+      const rows = all('SELECT type, SUM(created_at >= ?) AS w, SUM(created_at >= ?) AS m, COUNT(*) AS a FROM cases WHERE guild_id = ? AND moderator_id = ? GROUP BY type', now - 7 * 864e5, now - 30 * 864e5, ctx.guild.id, user.id);
+      const by = Object.fromEntries(rows.map((r) => [r.type, r]));
+      const LINES = [['Warns', ['warn']], ['Mutes', ['mute']], ['Kicks', ['kick']], ['Bans', ['ban', 'tempban', 'softban']], ['Jails', ['jail']], ['Unbans', ['unban']], ['Unmutes', ['unmute']], ['Unjails', ['unjail']], ['Notes', ['note']]];
+      const sum = (types, k) => types.reduce((a, t) => a + (by[t]?.[k] || 0), 0);
+      const pad = (v, w) => String(v).padStart(w);
+      let table = `${'Action'.padEnd(9)}${pad('7d', 7)}${pad('30d', 7)}${pad('All', 8)}\n${'─'.repeat(31)}\n`;
+      let tw = 0, tm = 0, ta = 0;
+      for (const [label, types] of LINES) {
+        const w = sum(types, 'w'), m = sum(types, 'm'), a = sum(types, 'a');
+        tw += w; tm += m; ta += a;
+        table += `${label.padEnd(9)}${pad(w, 7)}${pad(m, 7)}${pad(a, 8)}\n`;
+      }
+      table += `${'─'.repeat(31)}\n${'Total'.padEnd(9)}${pad(tw, 7)}${pad(tm, 7)}${pad(ta, 8)}`;
+      const last = get('SELECT created_at FROM cases WHERE guild_id = ? AND moderator_id = ? ORDER BY created_at DESC LIMIT 1', ctx.guild.id, user.id);
+      await ctx.reply({ embeds: [new EmbedBuilder().setColor(COLORS.info)
+        .setAuthor({ name: `${user.tag ?? user.username} — moderation stats`, iconURL: user.displayAvatarURL() })
+        .setDescription('```\n' + table + '\n```' + (last ? `\nLast action <t:${Math.floor(last.created_at / 1000)}:R>` : '\nNo moderation actions recorded.'))
+        .setFooter({ text: 'Counted live from the case log • past week / month are rolling windows' })] });
     }
   },
   {

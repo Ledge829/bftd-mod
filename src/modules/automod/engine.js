@@ -159,7 +159,7 @@ function check(message, { edit = false } = {}) {
 
   // 1) channel rules (these apply to everyone not exempt by role/staff setting)
   const cv = channelViolation(message, content, cfg);
-  if (cv) hit = { kind: 'channel', rule: cv.mode, scope: cv.scope, limit: cv.value, reason: `channel rule: ${cv.mode}`, why: cv.why, action: cv.action, duration: 300000 };
+  if (cv) hit = { kind: 'channel', rule: cv.mode, scope: cv.scope, channelId: message.channelId, limit: cv.value, reason: `channel rule: ${cv.mode}`, why: cv.why, action: cv.action, duration: 300000 };
 
   // 2) content rules
   if (!hit) {
